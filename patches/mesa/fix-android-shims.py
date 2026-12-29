@@ -79,8 +79,8 @@ def patch_android_stub(root: pathlib.Path) -> None:
         if anchor in text:
             text = text.replace(anchor, replacement, 1)
             text = re.sub(
-                r"(dep_android\s*=\s*declare_dependency\(\s*link_with\s*:\s*stub_libs,)",
-                r"\1\n    link_whole : hardware_dlopen_shim,",
+                r"(dep_android\s*=\s*declare_dependency\(\s*link_with\s*:\s*stub_libs),",
+                r"\1 + [hardware_dlopen_shim],",
                 text,
                 count=1,
             )

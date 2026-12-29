@@ -199,7 +199,12 @@ find_so() {
     echo "$found"
 }
 
-LIBDRM_SRC="$(find_so "$UNIFIED_BUILD/subprojects/libdrm" "libdrm.so.*")"
+LIBDRM_SRC="$(find "$UNIFIED_BUILD/subprojects" -maxdepth 3 -type f \( -name "libdrm.so" -o -name "libdrm.so.*" \) | head -n1)"
+if [ -z "$LIBDRM_SRC" ]; then
+    echo "Could not find libdrm.so in $UNIFIED_BUILD/subprojects" >&2
+    find "$UNIFIED_BUILD" -name 'libdrm*.so*' >&2
+    exit 1
+fi
 GALLIUM_SRC="$(find "$UNIFIED_BUILD/src/gallium" -type f \( -name "libgallium_dri.so" -o -name "libgallium-*.so" \) | head -n1)"
 if [ -z "$GALLIUM_SRC" ]; then
     echo "Could not find libgallium_dri.so / libgallium-*.so in $UNIFIED_BUILD/src/gallium" >&2
