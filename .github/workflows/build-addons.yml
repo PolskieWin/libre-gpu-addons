@@ -1,0 +1,183 @@
+name: Build GPU Addons
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '0 4 1,15 * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-addons-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NDK_VERSION: r29
+
+jobs:
+  mesa-zink-turnip:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list || true
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bison \
+            ccache \
+            flex \
+            glslang-tools \
+            ninja-build \
+            patchelf \
+            pkg-config \
+            python3-mako \
+            python3-packaging \
+            python3-pip \
+            python3-yaml \
+            unzip \
+            zip
+          python3 -m pip install --break-system-packages 'meson>=1.4'
+
+      - name: Install Android NDK r29
+        run: |
+          NDK_ZIP="$RUNNER_TEMP/android-ndk-${NDK_VERSION}-linux.zip"
+          curl -fsSL -o "$NDK_ZIP" "https://dl.google.com/android/repository/android-ndk-${NDK_VERSION}-linux.zip"
+          unzip -q "$NDK_ZIP" -d "$RUNNER_TEMP"
+          rm -f "$NDK_ZIP"
+          echo "ANDROID_NDK_HOME=$RUNNER_TEMP/android-ndk-${NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-mesa-${{ runner.os }}-${{ env.NDK_VERSION }}-${{ github.sha }}
+          restore-keys: |
+            ccache-mesa-${{ runner.os }}-${{ env.NDK_VERSION }}-
+
+      - name: Configure ccache
+        run: |
+          ccache --set-config=cache_dir="$HOME/.cache/ccache"
+          ccache --set-config=max_size=2G
+          ccache --zero-stats
+
+      - name: Build Mesa (Zink + Freedreno KGSL + Turnip)
+        run: |
+          chmod +x scripts/audit-elf.sh scripts/build-mesa-zink-turnip.sh
+          ./scripts/build-mesa-zink-turnip.sh
+
+      - name: ccache stats
+        if: always()
+        run: ccache --show-stats || true
+
+      - name: Upload Mesa addon artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mesa-zink-turnip
+          path: |
+            dist/mesa-zink-turnip-arm64-v8a.zip
+            dist/mesa-zink-turnip.buildinfo.json
+          if-no-files-found: error
+
+  angle-vulkan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Free disk space
+        run: |
+          echo "=== Disk before cleanup ==="
+          df -h /
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/local/lib/android \
+            /opt/ghc \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost \
+            /usr/local/share/powershell \
+            /usr/local/aws-cli \
+            /usr/local/julia* || true
+          echo "=== Disk after cleanup ==="
+          df -h /
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list || true
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            curl \
+            git \
+            patchelf \
+            python3 \
+            unzip \
+            xz-utils \
+            zip
+
+      - name: Build ANGLE (Vulkan arm64-v8a)
+        run: |
+          chmod +x scripts/audit-elf.sh scripts/build-angle-vulkan.sh
+          ./scripts/build-angle-vulkan.sh
+
+      - name: Upload ANGLE addon artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: angle-vulkan
+          path: |
+            dist/angle-vulkan-arm64-v8a.zip
+            dist/angle-vulkan.buildinfo.json
+          if-no-files-found: error
+
+  release:
+    needs: [mesa-zink-turnip, angle-vulkan]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download Mesa artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: mesa-zink-turnip
+          path: dist
+
+      - name: Download ANGLE artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: angle-vulkan
+          path: dist
+
+      - name: Generate manifest.json
+        id: manifest
+        run: |
+          RELEASE_TAG="addons-$(date -u +%Y%m%d)-${{ github.run_number }}"
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          python3 scripts/generate-manifest.py \
+            --dist-dir dist \
+            --repo "${{ github.repository }}" \
+            --release-tag "$RELEASE_TAG"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.manifest.outputs.tag }}
+          name: GPU Addons ${{ steps.manifest.outputs.tag }}
+          make_latest: true
+          generate_release_notes: false
+          body: |
+            Automated Android `arm64-v8a` GPU addon build for LibreLauncher.
+
+            - `mesa-zink-turnip-arm64-v8a.zip`: Mesa Gallium (`freedreno` KGSL + `zink` + `libEGL_mesa.so` + `libdrm.so`) and standalone Turnip ICD (`libvulkan_freedreno.so`, zero `libdrm`).
+            - `angle-vulkan-arm64-v8a.zip`: ANGLE Vulkan backend (`libEGL_angle.so`, `libGLESv2_angle.so`).
+            - `manifest.json`: SHA-256 hashes, sizes, versions, commits, and download URLs.
+          files: |
+            dist/mesa-zink-turnip-arm64-v8a.zip
+            dist/angle-vulkan-arm64-v8a.zip
+            dist/manifest.json
