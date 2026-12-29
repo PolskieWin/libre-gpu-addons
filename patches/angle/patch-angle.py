@@ -69,10 +69,12 @@ def patch_vk_renderer(root: pathlib.Path) -> None:
     if pat.search(text):
         text = pat.sub(
             r"\1// Patched by libre-gpu-addons: do not downgrade to ES 2.0 without VK_EXT_provoking_vertex.\n"
-            r"    if (false && !mFeatures.provokingVertex.enabled)\n"
+            r"    /*\n"
+            r"    if (!mFeatures.provokingVertex.enabled)\n"
             r"    {\n"
             r"        maxVersion = LimitVersionTo(maxVersion, {2, 0});\n"
-            r"    }",
+            r"    }\n"
+            r"    */",
             text,
             count=1,
         )
@@ -93,10 +95,12 @@ def patch_vk_renderer(root: pathlib.Path) -> None:
     if pat_nocomment.search(text):
         text = pat_nocomment.sub(
             "// Patched by libre-gpu-addons: do not downgrade to ES 2.0 without VK_EXT_provoking_vertex.\n"
-            "    if (false && !mFeatures.provokingVertex.enabled)\n"
+            "    /*\n"
+            "    if (!mFeatures.provokingVertex.enabled)\n"
             "    {\n"
             "        maxVersion = LimitVersionTo(maxVersion, {2, 0});\n"
-            "    }",
+            "    }\n"
+            "    */",
             text,
             count=1,
         )

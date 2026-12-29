@@ -175,6 +175,7 @@ meson setup "$TURNIP_BUILD" "$TURNIP_SRC" \
     -Dvulkan-beta=true \
     -Dfreedreno-kmds=kgsl \
     -Db_lto=true \
+    -Dallow-broken-lto=true \
     -Dstrip=true
 
 echo "=== [Build B] Compiling ==="
